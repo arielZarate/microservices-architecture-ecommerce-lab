@@ -238,12 +238,9 @@ microservices-architecture-ecommerce-lab/
 ├── infra/
 │   └── docker/postgres/init/       # 01-databases.sql: crea las 4 bases
 │
-├── k8s/                            # Fase 3 (en construcción)
-│   ├── config/
-│   └── services/
-│
-├── docs/
-│   └── configuracion-y-entornos.md # Fase 2.5: .env, ConfigMap/Secret
+├── k8s/                            # Fase 3 (config ✅, services pendiente)
+│   ├── config/                     # 4 ConfigMaps + secret.example.yaml (+ secret.yaml local)
+│   └── services/                   # Deployments/Services/PVC/Jobs (pendiente)
 │
 ├── docker-compose.yml              # entorno local: Postgres + Kafka + servicios
 └── README.md
@@ -450,11 +447,22 @@ docker compose up -d
 
 ---
 
-#### 🥉 FASE 3 — Kubernetes base (Minikube)
+#### 🥉 FASE 3 — Kubernetes base (Minikube) 🟡 En curso
 
-- [ ] `minikube start --addons=ingress`
-- [ ] Namespace dedicado (`lab`)
-- [ ] `Deployment` + `Service` + `ConfigMap` + `Secret` + `Ingress` por cada servicio
+**Hecho — capa de configuración (2026-11-26):**
+- [x] `minikube start` (driver `docker`, runtime `containerd`, Kubernetes v1.37.0)
+- [x] Namespace dedicado (`lab`)
+- [x] `ConfigMap` por servicio: `user-service-config`, `order-service-config`, `products-service-config`, `shipment-service-config`
+- [x] `Secret` compartido `lab-secrets` (7 claves) aplicado en `lab`
+- [x] `secret.example.yaml` versionado con placeholders (`CHANGE_ME`); `secret.yaml` real gitignoreado
+
+**Pendiente — infra + aplicaciones:**
+- [ ] Habilitar el addon de Ingress (`minikube addons enable ingress`)
+- [ ] `k8s/services/postgres/` → `PersistentVolumeClaim` + `ConfigMap` init SQL + `Deployment` + `Service`
+- [ ] `k8s/services/kafka/` → `StatefulSet` + headless `Service` + `Job` de topics
+- [ ] `k8s/services/user|order/` → `Job` de `prisma migrate deploy`
+- [ ] `k8s/services/user|order|products|shipment/` → `Deployment` + `Service`
+- [ ] `Ingress` (o `port-forward`) para exponer el flujo
 - [ ] Imágenes cargadas en el cluster: `minikube image load <imagen>` (o desde un registry como GHCR)
 - [ ] Objetivo: sistema funcionando **SIN automatización** (todo con `kubectl apply`)
 
@@ -464,7 +472,7 @@ docker compose up -d
 
 #### 🧩 FASE 4 — Infra interna en K8s (StatefulSets a mano)
 
-- [ ] PostgreSQL: 4 × `StatefulSet` + `PersistentVolumeClaim` + headless `Service` + `Secret` de credenciales
+- [ ] PostgreSQL: 1 × `StatefulSet` (o `Deployment`) + `PersistentVolumeClaim` + `Service` + credenciales desde `lab-secrets` — **4 bases en la misma instancia** (igual que Compose). *Alternativa de aislamiento: 4 instancias separadas.*
 - [ ] Migraciones al arrancar: `prisma migrate deploy` (Node) / JPA (JVM) — idealmente como `Job`
 - [ ] Kafka (KRaft, 1 broker): `StatefulSet` + `Service` + `Job` init que crea los 4 topics
 - [ ] Networking interno entre pods (DNS de servicios)
@@ -599,8 +607,8 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 |---|---|
 | FASE 1 — Dockerfiles (4 servicios) | ✅ 4/4 |
 | FASE 2 — Docker Compose completo (infra + servicios) | ✅ Infra + 4 servicios + migraciones |
-| FASE 2.5 — Configuración y variables de entorno | ✅ `.env` + `.env.example`; los ConfigMap/Secret son de Fase 3 |
-| FASE 3 — Kubernetes base (Minikube) | ⏳ Pendiente |
+| FASE 2.5 — Configuración y variables de entorno | ✅ `.env` + `.env.example` |
+| FASE 3 — Kubernetes base (Minikube) | 🟡 En curso — config lista (4 ConfigMaps + `lab-secrets`); faltan Deployments, Services e Ingress |
 | FASE 4 — Infra interna en K8s (StatefulSets) | ⏳ Pendiente |
 | FASE 5 — Estabilización del cluster | ⏳ Pendiente |
 | FASE 6 — API Gateway (Spring Cloud Gateway) | ⏳ Pendiente |
@@ -610,17 +618,18 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 
 ---
 
-## Estado actual y pendientes (2026-11-18)
+## Estado actual y pendientes (2026-11-26)
 
 > Este README es la **fuente única de verdad**. Las notas de sesiones anteriores
 > (`~/.config/opencode/context/microservices-architecture-ecommerce-lab/`) fueron absorbidas acá.
 
 ### Últimos commits
 
+- `5773029` chore(k8s): renombrar `secret.example` y usar placeholders
+- `71cde9c` Merge PR #28 — ConfigMaps y Secret para el namespace `lab`
+- `7228645` feat(k8s): ConfigMaps y `secret.example` para namespace `lab`
 - `dd7a21c` fix: JWT secret con longitud mínima para HS256
 - `769dbae` Merge PR #27 — entornos de order y user
-- `de3b891` entornos de shipment-service
-- `bd63e50` refactor entorno products-service
 
 ### Flujo end-to-end validado
 
@@ -682,9 +691,23 @@ Sin duplicados, sin replay, sin rebalanceos.
 - [ ] `tracking_code` queda NULL: definir si se genera.
 
 #### D. Fase 3 — Kubernetes / Minikube
-- [ ] `minikube start --addons=ingress` · namespace `lab`
-- [ ] Deployment + Service + ConfigMap + Secret + Ingress por servicio
+
+**Configuración (✅ 2026-11-26)**
+- [x] `minikube start` · namespace `lab`
+- [x] 4 ConfigMaps por servicio en `k8s/config/`
+- [x] Secret `lab-secrets` (7 claves) aplicado en `lab`
+- [x] `secret.example.yaml` con placeholders · `secret.yaml` real gitignoreado
+
+**Pendiente — infra**
+- [ ] `k8s/services/postgres/` → PVC + ConfigMap init SQL (`01-databases.sql`) + Deployment + Service (`postgres:5432`)
+- [ ] `k8s/services/kafka/` → StatefulSet + headless Service (`kafka:29092`) + Job que crea los 4 topics
+
+**Pendiente — aplicaciones**
+- [ ] `k8s/services/user|order/` → Job de `prisma migrate deploy` (`DATABASE_URL_USERS` / `DATABASE_URL_ORDERS`)
+- [ ] `k8s/services/user|order|products|shipment/` → Deployment + Service (ConfigMap + `secretKeyRef`)
+- [ ] Probes: Node `/api/health`, Spring `/api/actuator/health`
 - [ ] `minikube image load` de las 4 imágenes
+- [ ] `minikube addons enable ingress` + Ingress (o `port-forward` para validar)
 - [ ] E2E de un pedido a través del Ingress, todo con `kubectl apply`
 
 #### E. Limpieza menor
@@ -705,6 +728,7 @@ Sin duplicados, sin replay, sin rebalanceos.
 | 2026-10-30 | Cierre Fase 1/2 + P1–P7 + Fase 2.5 | Compose único, decisiones pendientes |
 | 2026-10-31 → 2026-11-05 | Revisión order-service y estado | P1–P6 cerrados, E2E validado, seguridad de endpoints ajustada |
 | 2026-11-17 → 2026-11-18 | Fase 2.5 cerrada | `.env.example` raíz + order + user, `${VAR}` en yaml, `validateEnv()`, fix JWT 32 bytes |
+| 2026-11-26 | Fase 3 — configuración K8s | 4 ConfigMaps + `lab-secrets` en `lab`; `secret.example.yaml` con placeholders; PR #28 mergeado |
 
 ### Conexiones de desarrollo
 
@@ -835,14 +859,20 @@ Antes las compartidas estaban repetidas en tres capas, con defaults hardcodeados
 |---|---|---|
 | Dev (`npm run dev` / `mvn spring-boot:run`) | `.env` o `application-dev.yaml` de cada micro | repetidas en el `.env` de cada micro |
 | Docker Compose | `environment:` de cada servicio | `.env` raíz |
-| Kubernetes (Fase 3) | ConfigMap por servicio | Secret `ecommerce-secrets` |
+| Kubernetes (Fase 3) | ConfigMap por servicio | Secret `lab-secrets` |
 
 Patrón en K8s:
 
 ```yaml
 envFrom:
   - configMapRef: { name: order-service-config }
-  - secretRef:    { name: ecommerce-secrets }
+env:
+  - name: DATASOURCE_USERNAME          # nombre que espera la app
+    valueFrom:
+      secretKeyRef: { name: lab-secrets, key: POSTGRES_USER }
+  - name: DATASOURCE_PASSWORD
+    valueFrom:
+      secretKeyRef: { name: lab-secrets, key: POSTGRES_PASSWORD }
 ```
 
 > Ojo: `envFrom` no renombra claves. Los Node leen `DATASOURCE_USERNAME` y Spring lee `SPRING_DATASOURCE_USERNAME`, así que las credenciales de DB van con `env:` + `secretKeyRef:` explícito en los servicios Node.
@@ -856,3 +886,66 @@ envFrom:
 - [x] Documentar en cada servicio qué variables son propias y cuáles compartidas (`.env.example` de cada uno).
 - [x] Renombrar en los Node `DB_*` → `DATASOURCE_*` y `API_KEY` / `DEVICE_ID` → `EXTERNAL_*`.
 - [x] Agregar `src/config/env.ts` + `validateEnv()` en order y user.
+
+---
+
+## Fase 3 — Configuración en Kubernetes (namespace `lab`) ✅
+
+> **Capa de configuración cerrada (2026-11-26).** Falta que un `Deployment` consuma estos objetos
+> (ver [FASE 3 — pendientes](#-fase-3--kubernetes-base-minikube--en-curso)).
+
+### Archivos
+
+```
+k8s/config/
+├── user-configmap.yaml       # user-service-config      (4 claves)
+├── order-configmap.yaml      # order-service-config     (8 claves)
+├── products-configmap.yaml   # products-service-config  (1 clave)
+├── shipment-configmap.yaml   # shipment-service-config  (4 claves)
+├── secret.example.yaml       # plantilla con CHANGE_ME  (versionada)
+└── secret.yaml               # valores reales           (gitignoreado)
+```
+
+### ConfigMaps (config no sensible)
+
+| ConfigMap | Claves |
+|---|---|
+| `user-service-config` | `PORT`, `DATASOURCE_HOST`, `DATASOURCE_PORT`, `DATASOURCE_NAME_DATABASE` |
+| `order-service-config` | `PORT`, `DATASOURCE_HOST`, `DATASOURCE_PORT`, `DATASOURCE_NAME_DATABASE`, `KAFKA_BROKER`, `KAFKA_GROUP_ID`, `PRODUCT_SERVICE_HOST`, `TIMEOUT_MS` |
+| `products-service-config` | `SPRING_DATASOURCE_URL` |
+| `shipment-service-config` | `SPRING_DATASOURCE_URL`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, `EXTERNALS_ADDRESS_CLIENT_HOST`, `EXTERNALS_USER_CLIENT_HOST` |
+
+### Secret `lab-secrets` (datos sensibles)
+
+| Clave | Uso |
+|---|---|
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | Postgres + credenciales de DB de los 4 servicios |
+| `JWT_SECRET` | firma/validación JWT (≥ 32 bytes para HS256) |
+| `EXTERNAL_API_KEY` / `EXTERNAL_DEVICE_ID` | headers `X-Middleware-*` entre micros |
+| `DATABASE_URL_USERS` / `DATABASE_URL_ORDERS` | solo Jobs de `prisma migrate deploy` |
+
+> **`secret.example.yaml` vs `secret.yaml`:** el example se versiona con `CHANGE_ME`;
+> el real vive solo en local (`.gitignore`). Los nombres de las claves **no se cambian**:
+> los `Deployment` las referencian por nombre con `secretKeyRef`.
+>
+> ⚠️ Las credenciales reales estuvieron en el historial de Git antes del rename
+> (commit `7228645`). Si el repo se publica, **rotarlas**.
+
+### Aplicar y verificar
+
+```bash
+minikube start
+kubectl apply -f k8s/config/user-configmap.yaml
+kubectl apply -f k8s/config/order-configmap.yaml
+kubectl apply -f k8s/config/products-configmap.yaml
+kubectl apply -f k8s/config/shipment-configmap.yaml
+kubectl apply -f k8s/config/secret.yaml        # el real, NO el example
+
+kubectl -n lab get configmap,secret
+```
+
+### Siguiente paso
+
+`k8s/services/` con una carpeta por servicio:
+`postgres/`, `kafka/`, `user/`, `order/`, `products/`, `shipment/`
+(Deployments, Services, PVC, Jobs de migración y de topics).
