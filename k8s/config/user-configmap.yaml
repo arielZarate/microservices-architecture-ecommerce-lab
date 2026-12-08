@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: user-service-config
-  namespace: lab
+  namespace: lab-microservices
 data:
   PORT: "4000"
   DATASOURCE_HOST: postgres

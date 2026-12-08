@@ -2,7 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: shipment-service-config
-  namespace: lab
+  namespace: lab-microservices
 data:
   SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/shipment_management
   SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
