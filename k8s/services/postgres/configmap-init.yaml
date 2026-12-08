@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: lab-microservices
+data:
+  01-database.sql: |
+   CREATE DATABASE products_management;
+   CREATE DATABASE shipment_management;
+   CREATE DATABASE orders_management;
+   CREATE DATABASE users_management;
+
+  

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: lab-microservices
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+#Este Service es lo que hace que jdbc:postgresql://postgres:5432/... de los ConfigMaps funcione. Sin él, el nombre postgres no resuelve.
