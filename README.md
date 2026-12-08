@@ -238,9 +238,14 @@ microservices-architecture-ecommerce-lab/
 ├── infra/
 │   └── docker/postgres/init/       # 01-databases.sql: crea las 4 bases
 │
-├── k8s/                            # Fase 3 (config ✅, services pendiente)
+├── k8s/                            # Fase 3 (en curso — ver estado abajo)
 │   ├── config/                     # 4 ConfigMaps + secret.example.yaml (+ secret.yaml local)
-│   └── services/                   # Deployments/Services/PVC/Jobs (pendiente)
+│   └── services/                   # postgres ✅ · kafka ✅ · migrations ✅ · products ✅ · user/order/shipment ⏳
+│       ├── postgres/               # PVC + ConfigMap init SQL + Deployment + Service
+│       ├── kafka/                  # StatefulSet KRaft + headless Service + Job de topics
+│       ├── user/                   # Job de migración (⏳ falta Deployment + Service)
+│       ├── order/                  # Job de migración (⏳ falta Deployment + Service)
+│       └── products/               # Deployment + Service ✅
 │
 ├── docker-compose.yml              # entorno local: Postgres + Kafka + servicios
 └── README.md
@@ -451,19 +456,27 @@ docker compose up -d
 
 **Hecho — capa de configuración (2026-11-26):**
 - [x] `minikube start` (driver `docker`, runtime `containerd`, Kubernetes v1.37.0)
-- [x] Namespace dedicado (`lab`)
+- [x] Namespace dedicado (`lab-microservices`; el antiguo `lab` quedó vacío)
 - [x] `ConfigMap` por servicio: `user-service-config`, `order-service-config`, `products-service-config`, `shipment-service-config`
-- [x] `Secret` compartido `lab-secrets` (7 claves) aplicado en `lab`
+- [x] `Secret` compartido `lab-secrets` (7 claves) aplicado en `lab-microservices`
 - [x] `secret.example.yaml` versionado con placeholders (`CHANGE_ME`); `secret.yaml` real gitignoreado
 
-**Pendiente — infra + aplicaciones:**
+**Hecho — infraestructura y primera aplicación (2026-12-08):**
+- [x] `k8s/services/postgres/` → `PersistentVolumeClaim` (1Gi RWO) + `ConfigMap` con `01-databases.sql` + `Deployment` (`strategy: Recreate`, credenciales por `secretKeyRef`) + `Service` (`postgres:5432`)
+      → las 4 bases creadas y verificadas: `orders_management`, `products_management`, `shipment_management`, `users_management`
+- [x] `k8s/services/kafka/` → `StatefulSet` KRaft (1 broker, `CLUSTER_ID`, `fsGroup: 1000`, PVC 1Gi) + `Service` headless (`kafka:29092`) + `Job` que crea los 4 topics
+      → `order-paid`, `order-preparing`, `order-shipped`, `order-delivered` creados
+- [x] `k8s/services/user|order/` → `Job` de `prisma migrate deploy` (`DATABASE_URL_USERS` / `DATABASE_URL_ORDERS`) → ambos `Complete`
+- [x] `k8s/services/products/` → `Deployment` + `Service` (`8080`) → `1/1 Running`, health `UP`, DB conectada
+- [x] `minikube image load`: `user-service`, `order-service`, `products-service`
+
+**Pendiente — aplicaciones:**
+- [ ] `k8s/services/user/` → `Deployment` + `Service` (`4000`, probe `/api/health`)
+- [ ] `k8s/services/order/` → `Deployment` + `Service` (`3000`, probe `/api/health`)
+- [ ] `k8s/services/shipment/` → `Deployment` + `Service` (`8081`, probe `/api/actuator/health`) + `minikube image load shipment-service:latest`
 - [ ] Habilitar el addon de Ingress (`minikube addons enable ingress`)
-- [ ] `k8s/services/postgres/` → `PersistentVolumeClaim` + `ConfigMap` init SQL + `Deployment` + `Service`
-- [ ] `k8s/services/kafka/` → `StatefulSet` + headless `Service` + `Job` de topics
-- [ ] `k8s/services/user|order/` → `Job` de `prisma migrate deploy`
-- [ ] `k8s/services/user|order|products|shipment/` → `Deployment` + `Service`
 - [ ] `Ingress` (o `port-forward`) para exponer el flujo
-- [ ] Imágenes cargadas en el cluster: `minikube image load <imagen>` (o desde un registry como GHCR)
+- [ ] E2E de un pedido: PAID → PREPARING → SHIPPED → DELIVERED
 - [ ] Objetivo: sistema funcionando **SIN automatización** (todo con `kubectl apply`)
 
 **Criterio de éxito:** flujo end-to-end de un pedido pasando por el Ingress.
@@ -472,10 +485,10 @@ docker compose up -d
 
 #### 🧩 FASE 4 — Infra interna en K8s (StatefulSets a mano)
 
-- [ ] PostgreSQL: 1 × `StatefulSet` (o `Deployment`) + `PersistentVolumeClaim` + `Service` + credenciales desde `lab-secrets` — **4 bases en la misma instancia** (igual que Compose). *Alternativa de aislamiento: 4 instancias separadas.*
-- [ ] Migraciones al arrancar: `prisma migrate deploy` (Node) / JPA (JVM) — idealmente como `Job`
-- [ ] Kafka (KRaft, 1 broker): `StatefulSet` + `Service` + `Job` init que crea los 4 topics
-- [ ] Networking interno entre pods (DNS de servicios)
+- [x] PostgreSQL: 1 × `Deployment` + `PersistentVolumeClaim` + `Service` + credenciales desde `lab-secrets` — **4 bases en la misma instancia** (igual que Compose). *Alternativa de aislamiento: 4 instancias separadas.*
+- [x] Migraciones al arrancar: `prisma migrate deploy` (Node) como `Job`. Las JVM usan `ddl-auto: update` (JPA crea sus tablas al arrancar)
+- [x] Kafka (KRaft, 1 broker): `StatefulSet` + headless `Service` + `Job` init que crea los 4 topics
+- [x] Networking interno entre pods (DNS de servicios: `postgres:5432`, `kafka:29092`)
 
 **Criterio de éxito:** los servicios se conectan a PostgreSQL y Kafka **dentro del cluster**, sin depender del compose del host.
 
@@ -608,8 +621,8 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 | FASE 1 — Dockerfiles (4 servicios) | ✅ 4/4 |
 | FASE 2 — Docker Compose completo (infra + servicios) | ✅ Infra + 4 servicios + migraciones |
 | FASE 2.5 — Configuración y variables de entorno | ✅ `.env` + `.env.example` |
-| FASE 3 — Kubernetes base (Minikube) | 🟡 En curso — config lista (4 ConfigMaps + `lab-secrets`); faltan Deployments, Services e Ingress |
-| FASE 4 — Infra interna en K8s (StatefulSets) | ⏳ Pendiente |
+| FASE 3 — Kubernetes base (Minikube) | 🟡 En curso — config ✅ (4 ConfigMaps + `lab-secrets`), Postgres ✅, Kafka ✅, migraciones ✅, products-service ✅; faltan user/order/shipment + Ingress |
+| FASE 4 — Infra interna en K8s (StatefulSets) | ✅ Postgres + Kafka + migraciones dentro del cluster |
 | FASE 5 — Estabilización del cluster | ⏳ Pendiente |
 | FASE 6 — API Gateway (Spring Cloud Gateway) | ⏳ Pendiente |
 | FASE 7 — GitOps: CI (GitHub Actions) + ArgoCD | ⏳ Pendiente |
@@ -618,13 +631,38 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 
 ---
 
-## Estado actual y pendientes (2026-11-26)
+## Estado actual y pendientes (2026-12-08)
 
 > Este README es la **fuente única de verdad**. Las notas de sesiones anteriores
 > (`~/.config/opencode/context/microservices-architecture-ecommerce-lab/`) fueron absorbidas acá.
 
+### Estado al 2026-12-08 (Kubernetes / Minikube)
+
+Namespace: **`lab-microservices`** (el antiguo `lab` quedó vacío, pendiente de borrar).
+
+| Recurso | Estado |
+|---|---|
+| `deployment/postgres` | ✅ `1/1 Running` — 4 bases creadas |
+| `deployment/products-service` | ✅ `1/1 Running`, health `UP`, `db UP` |
+| `service/postgres` · `service/products-service` · `service/kafka` (headless) | ✅ |
+| `pvc/postgres-data` · `pvc/data-kafka-0` | ✅ `Bound` 1Gi |
+| `statefulset/kafka` (`kafka-0`) | ✅ `1/1 Running` |
+| `job/kafka-topics` | ✅ `Complete 1/1` — 4 topics |
+| `job/user-migrate` · `job/order-migrate` | ✅ `Complete 1/1` |
+| `user-service`, `order-service`, `shipment-service` | ⏳ falta `Deployment` + `Service` |
+
+**Lecciones de esta etapa (problemas ya resueltos):**
+
+1. `unknown field "ports"` → campo mal indentado fuera de `spec`. Usar `kubectl apply --dry-run=client -f <archivo>` antes de aplicar.
+2. Los `Job` de migración quedaron en `Running 0/1` por **`ErrImagePull`**, no por Prisma: las imágenes locales no estaban en minikube.
+3. **Toda imagen propia necesita `minikube image load` antes del `apply`.** El mensaje `pull access denied, repository does not exist` es engañoso: la imagen no existe ni local ni en registry.
+4. `Running 0/1` en Spring **no es un error**: la readiness devuelve 503 mientras `readinessState`/`db` están DOWN durante el arranque (~40-60s).
+5. `livenessProbe` con `timeoutSeconds: 1` (default) es riesgoso: un GC largo puede provocar restart. Subir a `3-5`.
+
 ### Últimos commits
 
+- `3216309` feat(k8s): base, tablas, topics y migraciones (postgres + kafka + jobs)
+- `9ac700c` chore(k8s): renombrar namespace a `lab-microservices`
 - `5773029` chore(k8s): renombrar `secret.example` y usar placeholders
 - `71cde9c` Merge PR #28 — ConfigMaps y Secret para el namespace `lab`
 - `7228645` feat(k8s): ConfigMaps y `secret.example` para namespace `lab`
@@ -693,22 +731,26 @@ Sin duplicados, sin replay, sin rebalanceos.
 #### D. Fase 3 — Kubernetes / Minikube
 
 **Configuración (✅ 2026-11-26)**
-- [x] `minikube start` · namespace `lab`
+- [x] `minikube start` · namespace `lab-microservices`
 - [x] 4 ConfigMaps por servicio en `k8s/config/`
-- [x] Secret `lab-secrets` (7 claves) aplicado en `lab`
+- [x] Secret `lab-secrets` (7 claves) aplicado
 - [x] `secret.example.yaml` con placeholders · `secret.yaml` real gitignoreado
 
-**Pendiente — infra**
-- [ ] `k8s/services/postgres/` → PVC + ConfigMap init SQL (`01-databases.sql`) + Deployment + Service (`postgres:5432`)
-- [ ] `k8s/services/kafka/` → StatefulSet + headless Service (`kafka:29092`) + Job que crea los 4 topics
+**Infra y migraciones (✅ 2026-12-08)**
+- [x] `k8s/services/postgres/` → PVC + ConfigMap init SQL (`01-databases.sql`) + Deployment + Service (`postgres:5432`)
+- [x] `k8s/services/kafka/` → StatefulSet KRaft + headless Service (`kafka:29092`) + Job que crea los 4 topics
+- [x] `k8s/services/user|order/` → Job de `prisma migrate deploy` (`DATABASE_URL_USERS` / `DATABASE_URL_ORDERS`)
+- [x] `k8s/services/products/` → Deployment + Service (`8080`)
+- [x] `minikube image load` de `user-service`, `order-service`, `products-service`
 
 **Pendiente — aplicaciones**
-- [ ] `k8s/services/user|order/` → Job de `prisma migrate deploy` (`DATABASE_URL_USERS` / `DATABASE_URL_ORDERS`)
-- [ ] `k8s/services/user|order|products|shipment/` → Deployment + Service (ConfigMap + `secretKeyRef`)
-- [ ] Probes: Node `/api/health`, Spring `/api/actuator/health`
-- [ ] `minikube image load` de las 4 imágenes
+- [ ] `k8s/services/user/` → Deployment + Service (`4000`, probe `/api/health`)
+- [ ] `k8s/services/order/` → Deployment + Service (`3000`, probe `/api/health`)
+- [ ] `k8s/services/shipment/` → Deployment + Service (`8081`, probe `/api/actuator/health`)
+- [ ] `minikube image load shipment-service:latest`
 - [ ] `minikube addons enable ingress` + Ingress (o `port-forward` para validar)
 - [ ] E2E de un pedido a través del Ingress, todo con `kubectl apply`
+- [ ] Commitear `k8s/services/products/` y borrar el namespace `lab` vacío
 
 #### E. Limpieza menor
 - [ ] 5 órdenes en `PENDING` de pruebas anteriores (22:46 y 23:05): borrar o dejar como historial.
@@ -729,6 +771,7 @@ Sin duplicados, sin replay, sin rebalanceos.
 | 2026-10-31 → 2026-11-05 | Revisión order-service y estado | P1–P6 cerrados, E2E validado, seguridad de endpoints ajustada |
 | 2026-11-17 → 2026-11-18 | Fase 2.5 cerrada | `.env.example` raíz + order + user, `${VAR}` en yaml, `validateEnv()`, fix JWT 32 bytes |
 | 2026-11-26 | Fase 3 — configuración K8s | 4 ConfigMaps + `lab-secrets` en `lab`; `secret.example.yaml` con placeholders; PR #28 mergeado |
+| 2026-12-08 | Fase 3/4 — infra y primera app en K8s | Namespace `lab-microservices`; Postgres con 4 bases ✅; Kafka KRaft + 4 topics ✅; migraciones Prisma ✅; `products-service` `1/1` con health `UP` ✅; faltan user/order/shipment |
 
 ### Conexiones de desarrollo
 
@@ -889,7 +932,7 @@ env:
 
 ---
 
-## Fase 3 — Configuración en Kubernetes (namespace `lab`) ✅
+## Fase 3 — Configuración en Kubernetes (namespace `lab-microservices`) ✅
 
 > **Capa de configuración cerrada (2026-11-26).** Falta que un `Deployment` consuma estos objetos
 > (ver [FASE 3 — pendientes](#-fase-3--kubernetes-base-minikube--en-curso)).
@@ -941,11 +984,18 @@ kubectl apply -f k8s/config/products-configmap.yaml
 kubectl apply -f k8s/config/shipment-configmap.yaml
 kubectl apply -f k8s/config/secret.yaml        # el real, NO el example
 
-kubectl -n lab get configmap,secret
+kubectl -n lab-microservices get configmap,secret
 ```
 
 ### Siguiente paso
 
-`k8s/services/` con una carpeta por servicio:
-`postgres/`, `kafka/`, `user/`, `order/`, `products/`, `shipment/`
-(Deployments, Services, PVC, Jobs de migración y de topics).
+`k8s/services/` con una carpeta por servicio. Estado al 2026-12-08:
+
+| Carpeta | Contenido | Estado |
+|---|---|---|
+| `postgres/` | PVC + ConfigMap init SQL + Deployment + Service | ✅ aplicado |
+| `kafka/` | StatefulSet + headless Service + Job de topics | ✅ aplicado |
+| `user/` | Job de migración | ✅ · falta Deployment + Service |
+| `order/` | Job de migración | ✅ · falta Deployment + Service |
+| `products/` | Deployment + Service | ✅ aplicado |
+| `shipment/` | — | ⏳ pendiente |
