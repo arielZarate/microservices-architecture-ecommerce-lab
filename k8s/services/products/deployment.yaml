@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: products-service
+  namespace: lab-microservices
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: products-service
+  template:
+    metadata:
+      labels:
+        app: products-service
+    spec:
+      containers:
+        - name: products-service
+          image: products-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: products-service-config
+          env:
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: lab-secrets
+                  key: POSTGRES_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lab-secrets
+                  key: POSTGRES_PASSWORD
+            - name: EXTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lab-secrets
+                  key: EXTERNAL_API_KEY
+            - name: EXTERNAL_DEVICE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: lab-secrets
+                  key: EXTERNAL_DEVICE_ID
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: lab-secrets
+                  key: JWT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/actuator/health
+              port: 8080
+            initialDelaySeconds: 90
+            periodSeconds: 20
+
+
+#envFrom trae el ConfigMap completo (el SPRING_DATASOURCE_URL con postgres:5432).
