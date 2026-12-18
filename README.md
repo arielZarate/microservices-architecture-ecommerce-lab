@@ -471,11 +471,11 @@ docker compose up -d
 - [x] `minikube image load`: `user-service`, `order-service`, `products-service`
 
 **Pendiente — aplicaciones:**
-- [ ] `k8s/services/user/` → `Deployment` + `Service` (`4000`, probe `/api/health`)
-- [ ] `k8s/services/order/` → `Deployment` + `Service` (`3000`, probe `/api/health`)
-- [ ] `k8s/services/shipment/` → `Deployment` + `Service` (`8081`, probe `/api/actuator/health`) + `minikube image load shipment-service:latest`
-- [ ] Habilitar el addon de Ingress (`minikube addons enable ingress`)
-- [ ] `Ingress` (o `port-forward`) para exponer el flujo
+- [x] `k8s/services/user/` → `Deployment` + `Service` (`4000`, probe `/api/health`)
+- [x] `k8s/services/order/` → `Deployment` + `Service` (`3000`, probe `/api/health`)
+- [x] `k8s/services/shipment/` → `Deployment` + `Service` (`8081`, probe `/api/actuator/health`) + `minikube image load shipment-service:latest`
+- [x] Habilitar el addon de Ingress (`minikube addons enable ingress`)
+- [x] `Ingress` (`k8s/ingress.yaml`, host `ecommerce.local`) → paths `/api/auth`, `/api/order`, `/api/products`, `/api/shipment` (ver [Probar el flujo por el Ingress](#probar-el-flujo-por-el-ingress-minikube))
 - [ ] E2E de un pedido: PAID → PREPARING → SHIPPED → DELIVERED
 - [ ] Objetivo: sistema funcionando **SIN automatización** (todo con `kubectl apply`)
 
@@ -621,7 +621,7 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 | FASE 1 — Dockerfiles (4 servicios) | ✅ 4/4 |
 | FASE 2 — Docker Compose completo (infra + servicios) | ✅ Infra + 4 servicios + migraciones |
 | FASE 2.5 — Configuración y variables de entorno | ✅ `.env` + `.env.example` |
-| FASE 3 — Kubernetes base (Minikube) | 🟡 En curso — config ✅ (4 ConfigMaps + `lab-secrets`), Postgres ✅, Kafka ✅, migraciones ✅, products-service ✅; faltan user/order/shipment + Ingress |
+| FASE 3 — Kubernetes base (Minikube) | 🟡 En curso — config ✅ (4 ConfigMaps + `lab-secrets`), Postgres ✅, Kafka ✅, migraciones ✅, 4 servicios ✅, Ingress ✅ (`ecommerce.local`); falta E2E por Ingress |
 | FASE 4 — Infra interna en K8s (StatefulSets) | ✅ Postgres + Kafka + migraciones dentro del cluster |
 | FASE 5 — Estabilización del cluster | ⏳ Pendiente |
 | FASE 6 — API Gateway (Spring Cloud Gateway) | ⏳ Pendiente |
@@ -665,11 +665,11 @@ Namespace: **`lab-microservices`** (el antiguo `lab` quedó vacío, pendiente de
 - Jobs completados: `kafka-topics`, `order-migrate`, `user-migrate`.
 
 **Qué falta:**
-- [ ] Validar health endpoint de `shipment-service` (`/api/actuator/health`) desde dentro/fuera del cluster.
+- [x] Validar health endpoint de `shipment-service` (`/api/actuator/health`) desde dentro/fuera del cluster.
 - [ ] Smoke test E2E del flujo Kafka: `order-paid` → shipment crea envío → `order-preparing` → `order-shipped` → `order-delivered`.
 - [ ] Confirmar que `lab-secrets` y ConfigMaps estén sincronizados con los valores esperados por shipment (DB/JWT/API Key/Kafka/User-service).
 - [ ] Reemplazar tag `latest` por versión semántica o git-sha para despliegues reproducibles.
-- [ ] Agregar Ingress / `port-forward` documentado para pruebas externas.
+- [x] Agregar Ingress / `port-forward` documentado para pruebas externas (ver [Probar el flujo por el Ingress](#probar-el-flujo-por-el-ingress-minikube)).
 - [ ] Automatizar build+load+apply (script/Makefile/CI) para evitar pasos manuales.
 - [ ] Commitear/cerrar pendientes de limpieza (`namespace lab` vacío, órdenes `PENDING` de prueba).
 
@@ -784,8 +784,10 @@ Sin duplicados, sin replay, sin rebalanceos.
 - [x] `k8s/services/order/` → Deployment + Service (`3000`, probe `/api/health`) (aplicado en cluster)
 - [x] `k8s/services/shipment/` → Deployment + Service (`8081`, probe `/api/actuator/health`) (aplicado 2026-12-14)
 - [x] `minikube image load shipment-service:latest` (2026-12-14)
-- [ ] Validar health/endpoints de `shipment-service` y smoke test E2E Kafka (`order-paid` -> `order-preparing` -> `order-shipped` -> `order-delivered`)
-- [ ] `minikube addons enable ingress` + Ingress (o `port-forward` para validar)
+- [x] Validar health/endpoints de los 4 servicios (products/order/shipment → 200; `auth/login` → 401 esperado con credenciales falsas)
+- [x] `minikube addons enable ingress` + `k8s/ingress.yaml` aplicado (paths `/api/auth`, `/api/order`, `/api/products`, `/api/shipment`; host `ecommerce.local`)
+- [x] Prueba del Ingress con `minikube tunnel` + `/etc/hosts` `127.0.0.1 ecommerce.local` (Docker Desktop: el tunnel escucha en `127.0.0.1`, no en `192.168.49.2`)
+- [ ] Smoke test E2E Kafka (`order-paid` -> `order-preparing` -> `order-shipped` -> `order-delivered`) a través del Ingress
 - [ ] E2E de un pedido a través del Ingress, todo con `kubectl apply`
 - [ ] Commitear `k8s/services/products/` y borrar el namespace `lab` vacío
 
@@ -1037,4 +1039,129 @@ kubectl -n lab-microservices get configmap,secret
 | `products/` | Deployment + Service | ✅ aplicado |
 | `shipment/` | Deployment + Service | ✅ aplicado (2026-12-14) |
 
-**Próximo foco:** validación E2E en cluster (health + flujo Kafka completo), Ingress/port-forward y automatización del pipeline de build/load/deploy.
+**Próximo foco:** E2E de un pedido a través del Ingress (crear → pagar → SHIPPED → DELIVERED), automatización del pipeline de build/load/deploy (script/Makefile/CI) y luego Fase 5 (estabilización del cluster).
+
+---
+
+## Probar el flujo por el Ingress (Minikube)
+
+> Host del Ingress: **`ecommerce.local`**. Config en [`k8s/ingress.yaml`](k8s/ingress.yaml).
+
+### Prerrequisitos (Docker Desktop en Linux)
+
+1. Addon habilitado: `minikube addons enable ingress` (controlador NGINX en `ingress-nginx`; Service `NodePort` 80:32666).
+2. Aplicar el Ingress:
+   ```bash
+   kubectl apply -f k8s/ingress.yaml -n lab-microservices
+   ```
+3. Levantar el tunnel (dejarlo abierto en su propia terminal):
+   ```bash
+   minikube tunnel
+   ```
+   > Con **Docker Desktop** el nodo de Minikube vive dentro de una VM: la IP
+   > `192.168.49.2` **no es alcanzable** desde el host (se rutea por el gateway
+   > físico → timeout). El tunnel escucha en `127.0.0.1:80`/`:443` y reenvía al
+   > controlador dentro de la VM.
+4. `/etc/hosts` (host local):
+   ```
+   127.0.0.1  ecommerce.local
+   ```
+
+### Rutas del Ingress
+
+| Path | Servicio | Puerto |
+|---|---|---|
+| `/api/auth` | `user-service` | 4000 |
+| `/api/order` | `order-service` | 3000 |
+| `/api/products` | `products-service` | 8080 |
+| `/api/shipment` | `shipment-service` | 8081 |
+
+> `order` y `shipment` son **singulares** (`/api/order`, `/api/shipment`): coincide con
+> las rutas reales de los servicios (`/api/order`, y `context-path: /api` + `@RequestMapping("/shipment")`).
+
+### 1. Registro de usuario (201)
+
+```bash
+curl -i -X POST http://ecommerce.local/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Ariel",
+    "lastName": "Zarate",
+    "dni": "12345678",
+    "email": "ariel.test@gmail.com",
+    "password": "Password12345",
+    "phone": "3511234567",
+    "address": "Calle 123",
+    "neighborhood": "Centro",
+    "city": "Córdoba",
+    "postalCode": "5000",
+    "country": "Argentina"
+  }'
+```
+
+Obligatorios: `name`, `lastName`, `dni` (7-8 dígitos), `email`, `password` (≥ 6).
+Respuesta: `201 { id, name, lastName, email, role }`. `409` si el email ya existe.
+
+### 2. Login → token JWT (200)
+
+```bash
+curl -i -X POST http://ecommerce.local/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ariel.test@gmail.com","password":"Password12345"}'
+# → 200 { "token": "...", "user": { ... } }
+```
+
+Guardar el token en una variable (para no repetir el login en cada request):
+
+```bash
+TOKEN=$(curl -s -X POST http://ecommerce.local/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"ariel.test@gmail.com","password":"Password12345"}' \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['token'])")
+
+# o en archivo:  echo "$TOKEN" > /tmp/jwt.token   →   TOKEN=$(cat /tmp/jwt.token)
+```
+
+El token expira en **24 h** y viaja en `Authorization: Bearer <token>`.
+
+### 3. Crear orden (JWT, 201)
+
+```bash
+curl -i -X POST http://ecommerce.local/api/order \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"items":[{"productId":1,"quantity":2}]}'
+```
+
+→ `201` con la orden en `PENDING`. order-service valida los productos contra `products-service` (REST).
+
+### 4. Pagar la orden (API Key interna, sin JWT)
+
+Headers internos: `X-Middleware-ApiKey` + `X-Middleware-DeviceId` (claves `EXTERNAL_API_KEY` / `EXTERNAL_DEVICE_ID` de `lab-secrets`).
+
+```bash
+curl -i -X PUT http://ecommerce.local/api/order/<ORDER_ID>/status \
+  -H "Content-Type: application/json" \
+  -H "X-Middleware-ApiKey: <EXTERNAL_API_KEY>" \
+  -H "X-Middleware-DeviceId: <EXTERNAL_DEVICE_ID>" \
+  -d '{"status":"PAID"}'
+```
+
+### 5. Seguir el estado
+
+```bash
+curl http://ecommerce.local/api/order/<ORDER_ID>
+```
+
+Flujo: `PENDING` → (PAID) → `order-paid` (Kafka) → shipment `PREPARING` → `order-preparing` →
+orden `PREPARING` → cron 3 min → `SHIPPED` → `DELIVERED`.
+
+### Resultado esperado del E2E
+
+| Paso | Estado |
+|---|---|
+| Registro / login | `201` / `200` con JWT |
+| Crear orden | `201` `PENDING` |
+| Pagar | `200` + evento `order-paid` |
+| shipment crea envío | `PREPARING` + `order-preparing` |
+| cron | `SHIPPED` → `DELIVERED` |
