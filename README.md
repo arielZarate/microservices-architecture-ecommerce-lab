@@ -640,16 +640,52 @@ Lo que aprendas con Minikube y kubectl sirve **exactamente igual** en EKS, AKS o
 
 Namespace: **`lab-microservices`** (el antiguo `lab` quedó vacío, pendiente de borrar).
 
+### Actualización 2026-12-14 (despliegue `shipment-service` en minikube)
+
+**Contexto:** la imagen de `shipment-service` no estaba cargada en minikube (riesgo de `ErrImagePull`). Se completó el flujo manual de build + load + apply.
+
+**Qué se hizo hoy:**
+1. **Build de imagen Docker** (desde la raíz del repo, contexto `microservices/shipment-service`):
+   - `docker build -t shipment-service:latest microservices/shipment-service`
+   - Dockerfile multi-stage (`eclipse-temurin:21-jdk-alpine` build + `21-jre-alpine` runtime, usuario no root `appuser`, capas extraídas con Spring Boot layertools).
+2. **Carga en minikube:**
+   - `minikube image load shipment-service:latest`
+   - Verificación: `minikube image ls | grep shipment` → `docker.io/library/shipment-service:latest`
+3. **Aplicación de manifests K8s** (namespace `lab-microservices`):
+   - `kubectl apply -f k8s/config/shipment-configmap.yaml` → `configmap/shipment-service-config unchanged`
+   - `kubectl apply -f k8s/services/shipment/deployment.yaml` → `deployment.apps/shipment-service created`
+   - `kubectl apply -f k8s/services/shipment/service.yaml` → `service/shipment-service created`
+4. **Verificación de rollout:**
+   - `kubectl -n lab-microservices rollout status deployment/shipment-service` → `successfully rolled out`
+   - `kubectl -n lab-microservices get pods -l app=shipment-service` → `shipment-service-65c8b9b4ff-q8cg2` `1/1 Running`
+
+**Estado observado del cluster (2026-12-14):**
+- Nodo: `minikube` `Ready` (v1.37.0).
+- `lab-microservices`: `postgres`, `kafka`, `user-service`, `products-service`, `order-service`, `shipment-service` en `Running 1/1`.
+- Jobs completados: `kafka-topics`, `order-migrate`, `user-migrate`.
+
+**Qué falta:**
+- [ ] Validar health endpoint de `shipment-service` (`/api/actuator/health`) desde dentro/fuera del cluster.
+- [ ] Smoke test E2E del flujo Kafka: `order-paid` → shipment crea envío → `order-preparing` → `order-shipped` → `order-delivered`.
+- [ ] Confirmar que `lab-secrets` y ConfigMaps estén sincronizados con los valores esperados por shipment (DB/JWT/API Key/Kafka/User-service).
+- [ ] Reemplazar tag `latest` por versión semántica o git-sha para despliegues reproducibles.
+- [ ] Agregar Ingress / `port-forward` documentado para pruebas externas.
+- [ ] Automatizar build+load+apply (script/Makefile/CI) para evitar pasos manuales.
+- [ ] Commitear/cerrar pendientes de limpieza (`namespace lab` vacío, órdenes `PENDING` de prueba).
+
 | Recurso | Estado |
 |---|---|
 | `deployment/postgres` | ✅ `1/1 Running` — 4 bases creadas |
 | `deployment/products-service` | ✅ `1/1 Running`, health `UP`, `db UP` |
+| `deployment/user-service` | ✅ `1/1 Running` |
+| `deployment/order-service` | ✅ `1/1 Running` |
+| `deployment/shipment-service` | ✅ `1/1 Running` (desplegado 2026-12-14) |
 | `service/postgres` · `service/products-service` · `service/kafka` (headless) | ✅ |
+| `service/user-service` · `service/order-service` · `service/shipment-service` | ✅ |
 | `pvc/postgres-data` · `pvc/data-kafka-0` | ✅ `Bound` 1Gi |
 | `statefulset/kafka` (`kafka-0`) | ✅ `1/1 Running` |
 | `job/kafka-topics` | ✅ `Complete 1/1` — 4 topics |
 | `job/user-migrate` · `job/order-migrate` | ✅ `Complete 1/1` |
-| `user-service`, `order-service`, `shipment-service` | ⏳ falta `Deployment` + `Service` |
 
 **Lecciones de esta etapa (problemas ya resueltos):**
 
@@ -744,10 +780,11 @@ Sin duplicados, sin replay, sin rebalanceos.
 - [x] `minikube image load` de `user-service`, `order-service`, `products-service`
 
 **Pendiente — aplicaciones**
-- [ ] `k8s/services/user/` → Deployment + Service (`4000`, probe `/api/health`)
-- [ ] `k8s/services/order/` → Deployment + Service (`3000`, probe `/api/health`)
-- [ ] `k8s/services/shipment/` → Deployment + Service (`8081`, probe `/api/actuator/health`)
-- [ ] `minikube image load shipment-service:latest`
+- [x] `k8s/services/user/` → Deployment + Service (`4000`, probe `/api/health`) (aplicado en cluster)
+- [x] `k8s/services/order/` → Deployment + Service (`3000`, probe `/api/health`) (aplicado en cluster)
+- [x] `k8s/services/shipment/` → Deployment + Service (`8081`, probe `/api/actuator/health`) (aplicado 2026-12-14)
+- [x] `minikube image load shipment-service:latest` (2026-12-14)
+- [ ] Validar health/endpoints de `shipment-service` y smoke test E2E Kafka (`order-paid` -> `order-preparing` -> `order-shipped` -> `order-delivered`)
 - [ ] `minikube addons enable ingress` + Ingress (o `port-forward` para validar)
 - [ ] E2E de un pedido a través del Ingress, todo con `kubectl apply`
 - [ ] Commitear `k8s/services/products/` y borrar el namespace `lab` vacío
@@ -989,13 +1026,15 @@ kubectl -n lab-microservices get configmap,secret
 
 ### Siguiente paso
 
-`k8s/services/` con una carpeta por servicio. Estado al 2026-12-08:
+`k8s/services/` con una carpeta por servicio. Estado al 2026-12-14:
 
 | Carpeta | Contenido | Estado |
 |---|---|---|
 | `postgres/` | PVC + ConfigMap init SQL + Deployment + Service | ✅ aplicado |
 | `kafka/` | StatefulSet + headless Service + Job de topics | ✅ aplicado |
-| `user/` | Job de migración | ✅ · falta Deployment + Service |
-| `order/` | Job de migración | ✅ · falta Deployment + Service |
+| `user/` | Job de migración + Deployment + Service | ✅ aplicado |
+| `order/` | Job de migración + Deployment + Service | ✅ aplicado |
 | `products/` | Deployment + Service | ✅ aplicado |
-| `shipment/` | — | ⏳ pendiente |
+| `shipment/` | Deployment + Service | ✅ aplicado (2026-12-14) |
+
+**Próximo foco:** validación E2E en cluster (health + flujo Kafka completo), Ingress/port-forward y automatización del pipeline de build/load/deploy.

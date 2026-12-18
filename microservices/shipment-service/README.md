@@ -174,3 +174,72 @@ order-service                                     shipment-service
 ## Docker Compose
 
 El archivo `docker-compose.yml` incluye un servicio `kafka-init` que crea los topics `order-shipped` y `order-delivered` automáticamente al levantar el stack. Los topics se crean con `--if-not-exists` por lo que es seguro ejecutarlo múltiples veces.
+
+## Despliegue en Kubernetes (minikube)
+
+**Namespace:** `lab-microservices`
+
+### Manifests
+
+| Archivo | Recurso |
+|---|---|
+| `k8s/config/shipment-configmap.yaml` | `ConfigMap/shipment-service-config` |
+| `k8s/services/shipment/deployment.yaml` | `Deployment/shipment-service` |
+| `k8s/services/shipment/service.yaml` | `Service/shipment-service` (ClusterIP, puerto 8081) |
+
+### Configuración (ConfigMap)
+
+- `SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/shipment_management`
+- `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:29092`
+- `EXTERNALS_ADDRESS_CLIENT_HOST=http://user-service:4000`
+- `EXTERNALS_USER_CLIENT_HOST=http://user-service:4000`
+
+### Secretos requeridos (`lab-secrets`)
+
+El Deployment inyecta desde `lab-secrets`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `EXTERNAL_API_KEY`, `EXTERNAL_DEVICE_ID`.
+
+### Build + carga en minikube (flujo manual)
+
+> Importante: si la imagen no se carga en minikube, el Pod queda en `ErrImagePull`.
+
+```bash
+# 1) Build (desde la raíz del repo; el contexto debe ser el directorio del servicio)
+docker build -t shipment-service:latest microservices/shipment-service
+
+# 2) Cargar imagen en minikube
+minikube image load shipment-service:latest
+
+# 3) Verificar
+minikube image ls | grep shipment
+```
+
+### Apply
+
+```bash
+kubectl apply -f k8s/config/shipment-configmap.yaml
+kubectl apply -f k8s/services/shipment/deployment.yaml
+kubectl apply -f k8s/services/shipment/service.yaml
+```
+
+### Verificación
+
+```bash
+kubectl -n lab-microservices rollout status deployment/shipment-service
+kubectl -n lab-microservices get pods -l app=shipment-service -o wide
+kubectl -n lab-microservices logs -l app=shipment-service --tail=120
+```
+
+### Estado (2026-12-14)
+
+- Imagen `shipment-service:latest` construida y cargada en minikube (`docker.io/library/shipment-service:latest`).
+- ConfigMap aplicado (`unchanged` en el último apply).
+- `Deployment/shipment-service` y `Service/shipment-service` creados.
+- Rollout exitoso; pod `shipment-service-65c8b9b4ff-q8cg2` en `1/1 Running` (namespace `lab-microservices`).
+
+### Qué falta
+
+- [ ] Validar `/api/actuator/health` (readiness/liveness ya configuradas en el Deployment).
+- [ ] Ejecutar smoke test E2E Kafka: `order-paid` → `order-preparing` → `order-shipped` → `order-delivered`.
+- [ ] Confirmar conectividad real a `postgres`, `kafka` y `user-service` desde el pod.
+- [ ] Versionar imagen (evitar `latest` fuera de minikube local).
+- [ ] Automatizar este flujo (script/Makefile/CI).
